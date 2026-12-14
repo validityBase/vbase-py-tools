@@ -25,7 +25,6 @@ from tools.utils import (
     read_s3_object,
 )
 
-
 _LOG = get_default_logger(__name__)
 _LOG.setLevel(logging.INFO)
 
@@ -92,11 +91,9 @@ In this case, .env must define AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY varia
         "--test", required=False, action="store_true", help="use a test vBase contract"
     )
 
-    # Add usage examples to the help message
-    # TODO: Add examples once the tool matures.
-    parser.epilog = """
-examples:
-"""
+    parser.epilog = (
+        "Example: %(prog)s --dataset_name=demo --bucket=example --key_prefix=data/"
+    )
 
     return parser
 
@@ -188,7 +185,6 @@ def verify_s3_objects(
         ts.append(pd.Timestamp(obj["LastModified"]))
 
     # Query all commitments and sort by time.
-    # TODO: Add support for forwarder indexing service.
     # Currently, the tool requires a direct Web3 node connection to query for events.
     commitment_receipts = (
         Web3HTTPIndexingService.create_instance_from_env_json_descriptor(

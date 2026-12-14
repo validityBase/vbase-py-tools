@@ -9,7 +9,6 @@ import boto3
 
 from vbase import get_default_logger
 
-
 _LOG = get_default_logger(__name__)
 _LOG.setLevel(logging.INFO)
 
@@ -48,7 +47,6 @@ def get_s3_handle(
             aws_access_key_id=env_vars["AWS_ACCESS_KEY_ID"],
             aws_secret_access_key=env_vars["AWS_SECRET_ACCESS_KEY"],
         )
-    assert env_vars is None
     return boto3.client("s3")
 
 
@@ -95,23 +93,12 @@ def read_s3_object(
     :returns: The read object contents.
     """
 
-    # Read the file from the S3 bucket
-    file_content = ""
-    try:
-        _LOG.debug(
-            "s3.get_object(): Bucket=%s, Key=%s, VersionId=%s", bucket, key, version_id
-        )
-        if version_id is not None:
-            response = s3.get_object(Bucket=bucket, Key=key, VersionId=version_id)
-        else:
-            response = s3.get_object(Bucket=bucket, Key=key)
-        file_content = response["Body"].read().decode("utf-8")
-        _LOG.debug("Characters read: %d", len(file_content))
-    # pylint: disable=broad-except
-    except Exception as e:
-        _LOG.error("Error reading the object: %s", str(e))
-
-    if len(file_content) == 0:
-        _LOG.error("Empty object")
-
+    params = {"Bucket": bucket, "Key": key}
+    if version_id is not None:
+        params["VersionId"] = version_id
+    response = s3.get_object(**params)
+    with response["Body"] as body:
+        file_content = body.read().decode("utf-8")
+    if not file_content:
+        raise ValueError(f"Empty S3 object: {key}")
     return file_content

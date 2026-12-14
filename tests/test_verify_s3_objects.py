@@ -29,7 +29,6 @@ from tools.verify_s3_objects import (
     verify_s3_objects,
 )
 
-
 _LOG = get_default_logger(__name__)
 _LOG.setLevel(logging.INFO)
 
@@ -81,9 +80,9 @@ class TestVerifyS3Objects(unittest.TestCase):
                 "--use_aws_access_key",
             ]
         )
-        _LOG.info(f"Testing args:\n{pprint.pformat(vars(args))}")
+        _LOG.info("Testing args:\n%s", pprint.pformat(vars(args)))
         status, validation_log = verify_s3_objects(args, self.env_vars)
-        assert status
+        self.assertTrue(status, validation_log)
 
     def test_verify_key_prefix_missing_commitment(self):
         """
@@ -108,7 +107,7 @@ class TestVerifyS3Objects(unittest.TestCase):
                 "--use_aws_access_key",
             ]
         )
-        _LOG.info(f"Testing args:\n{pprint.pformat(vars(args))}")
+        _LOG.info("Testing args:\n%s", pprint.pformat(vars(args)))
         status, validation_log = verify_s3_objects(args, self.env_vars)
         assert not status
         assert validation_log == [

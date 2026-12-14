@@ -20,7 +20,6 @@ from tools.commit_s3_objects import (
     commit_s3_objects,
 )
 
-
 _LOG = get_default_logger(__name__)
 _LOG.setLevel(logging.INFO)
 
@@ -51,7 +50,7 @@ class TestCommitS3Objects(unittest.TestCase):
                 "--use_aws_access_key",
             ]
         )
-        _LOG.info(f"Testing args:\n{pprint.pformat(vars(args))}")
+        _LOG.info("Testing args:\n%s", pprint.pformat(vars(args)))
         commitment_receipt = commit_s3_objects(args, self.env_vars)[0]
         assert self.vbc.verify_user_object(
             commitment_receipt["user"],
@@ -74,7 +73,7 @@ class TestCommitS3Objects(unittest.TestCase):
                 "--verbose",
             ]
         )
-        _LOG.info(f"Testing args:\n{pprint.pformat(vars(args))}")
+        _LOG.info("Testing args:\n%s", pprint.pformat(vars(args)))
         commitment_receipt = commit_s3_objects(args, self.env_vars)[0]
         assert self.vbc.verify_user_object(
             commitment_receipt["user"],
@@ -96,7 +95,7 @@ class TestCommitS3Objects(unittest.TestCase):
                 "--use_aws_access_key",
             ]
         )
-        _LOG.info(f"Testing args:\n{pprint.pformat(vars(args))}")
+        _LOG.info("Testing args:\n%s", pprint.pformat(vars(args)))
         commitment_receipts = commit_s3_objects(args, self.env_vars)
         for commitment_receipt in commitment_receipts:
             assert self.vbc.verify_user_object(
@@ -119,7 +118,7 @@ class TestCommitS3Objects(unittest.TestCase):
                 "--use_aws_access_key",
             ]
         )
-        _LOG.info(f"Testing args:\n{pprint.pformat(vars(args))}")
+        _LOG.info("Testing args:\n%s", pprint.pformat(vars(args)))
         commitment_receipts = commit_s3_objects(args, self.env_vars)
         for commitment_receipt in commitment_receipts:
             assert self.vbc.verify_user_object(
@@ -143,7 +142,7 @@ class TestCommitS3Objects(unittest.TestCase):
                 "--verbose",
             ]
         )
-        _LOG.info(f"Testing args:\n{pprint.pformat(vars(args))}")
+        _LOG.info("Testing args:\n%s", pprint.pformat(vars(args)))
         commitment_receipts = commit_s3_objects(args, self.env_vars)
         for commitment_receipt in commitment_receipts:
             assert self.vbc.verify_user_object(

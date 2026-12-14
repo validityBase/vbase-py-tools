@@ -1,0 +1,75 @@
+name: Python checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    uses: validityBase/vbase-github-actions/.github/workflows/python-lint.yml@v1
+    with:
+      python-version: "3.11"
+      requirements-files: requirements/dev.txt
+      require-hashes: true
+
+  unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - uses: validityBase/vbase-github-actions/.github/actions/setup-python-deps@v1
+        with:
+          python-version: "3.11"
+          requirements-files: requirements/dev.txt
+          require-hashes: "true"
+      - run: python -m unittest discover -s tests -p 'test_receipts.py' -v
+
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    services:
+      s3:
+        image: localstack/localstack@sha256:0df3a97da57de03a588c05d9b8f390f15c7033fc7c4512f94619d344bc3cd317 # 4.12
+        env:
+          SERVICES: s3
+        ports:
+          - 4566/tcp
+      chain:
+        image: ghcr.io/validitybase/commitment-service-localhost@sha256:3c49fe86b10e1c383a25f375ca672f15d377b4435cb1e5168e617fd124494260
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        ports:
+          - 8545/tcp
+        options: >-
+          --health-cmd "node -e '
+          const params = [\"0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512\", \"latest\"];
+          fetch(\"http://127.0.0.1:8545\", {
+            method: \"POST\",
+            headers: {\"Content-Type\": \"application/json\"},
+            body: JSON.stringify({jsonrpc: \"2.0\", id: 1, method: \"eth_getCode\", params})
+          }).then(r => r.json()).then(r => process.exit(r.result?.length > 2 ? 0 : 1))'"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - uses: validityBase/vbase-github-actions/.github/actions/setup-python-deps@v1
+        with:
+          python-version: "3.11"
+          requirements-files: requirements/dev.txt
+          require-hashes: "true"
+      - name: Test S3 commitments on the local chain
+        env:
+          S3_PORT: ${{ job.services.s3.ports['4566'] }}
+          CHAIN_PORT: ${{ job.services.chain.ports['8545'] }}
+        run: python tests/run_local.py
