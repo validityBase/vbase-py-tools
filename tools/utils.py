@@ -2,6 +2,7 @@
 Common validityBase (vBase) tools code
 """
 
+from contextlib import closing
 import logging
 import sys
 from typing import Any, Dict, Optional, List
@@ -97,7 +98,7 @@ def read_s3_object(
     if version_id is not None:
         params["VersionId"] = version_id
     response = s3.get_object(**params)
-    with response["Body"] as body:
+    with closing(response["Body"]) as body:
         file_content = body.read().decode("utf-8")
     if not file_content:
         raise ValueError(f"Empty S3 object: {key}")

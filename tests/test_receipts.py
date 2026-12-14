@@ -6,6 +6,8 @@ import json
 import unittest
 from unittest.mock import patch
 
+from botocore.exceptions import FlexibleChecksumError
+from botocore.httpchecksum import Sha256Checksum, StreamingChecksumBody
 from hexbytes import HexBytes
 from vbase import VBaseDataset
 
@@ -104,6 +106,32 @@ class TestReceipts(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "batch failed"):
             self.commit("--key_pattern=*")
         self.assertNotIn("Successfully posted", self.output.getvalue())
+
+    def _s3_stream(self, payload):
+        checksum = Sha256Checksum()
+        checksum.update(b"verified data")
+        raw = io.BytesIO(payload)
+        body = StreamingChecksumBody(
+            raw, len(payload), Sha256Checksum(), checksum.b64digest()
+        )
+        self.s3.get_object.side_effect = None
+        self.s3.get_object.return_value = {"Body": body}
+        return raw
+
+    def test_checksum_mismatch(self):
+        """Reject valid UTF-8 with the wrong digest before posting an object."""
+        raw = self._s3_stream(b"tampered data")
+        with self.assertRaises(FlexibleChecksumError):
+            self.commit()
+        self.client.add_set_object.assert_not_called()
+        self.assertTrue(raw.closed)
+
+    def test_checksum_matches(self):
+        """A validated object is committed once and the stream is closed."""
+        raw = self._s3_stream(b"verified data")
+        self.commit()
+        self.client.add_set_object.assert_called_once()
+        self.assertTrue(raw.closed)
 
     def test_failed_read(self):
         """Never commit a placeholder when reading an S3 key fails."""
