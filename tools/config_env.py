@@ -8,7 +8,6 @@ import os
 import secrets
 from eth_account import Account
 
-
 DEFAULT_ENV_CONTENTS = """
 # Forwarder Configuration
 # URL of the production vBase forwarder service.
