@@ -7,12 +7,14 @@ import fnmatch
 import json
 import logging
 import pprint
+import re
 from typing import Any, Dict, Optional, List
 from dotenv import dotenv_values
 
 from vbase import (
     get_default_logger,
     VBaseClient,
+    Web3HTTPCommitmentServiceTest,
     VBaseDataset,
     VBaseStringObject,
 )
@@ -113,7 +115,10 @@ In this case, .env must define AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY varia
         "--verbose", required=False, action="store_true", help="verbose output"
     )
     parser.add_argument(
-        "--test", required=False, action="store_true", help="use a test vBase contract"
+        "--test",
+        required=False,
+        action="store_true",
+        help="require the local Hardhat test deployment",
     )
 
     # Add usage examples to the help message
@@ -163,8 +168,27 @@ def commit_s3_object_list(
             set_cid=VBaseDataset.get_set_cid_for_dataset(dataset_name),
             object_cids=object_cids,
         )
+        if len(receipts) != len(object_cids):
+            raise RuntimeError(
+                f"Expected {len(object_cids)} receipts for batch starting at object "
+                f"{i + 1}, received {len(receipts)}"
+            )
         commitment_receipts.extend(receipts)
     return commitment_receipts
+
+
+def _require_test_deployment(vbc: VBaseClient) -> None:
+    """Allow only the Hardhat deployment used by the local integration suite."""
+    service = vbc.commitment_service
+    if not (
+        isinstance(service, Web3HTTPCommitmentServiceTest)
+        and re.fullmatch(
+            r"http://127\.0\.0\.1:[0-9]+/?", service.w3.provider.endpoint_uri
+        )
+        and service.csc.address.lower() == "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512"
+        and service.w3.eth.chain_id == 31337
+    ):
+        raise RuntimeError("--test requires the local Hardhat test deployment")
 
 
 def _ensure_dataset(vbc: VBaseClient, set_cid: str) -> None:
@@ -240,6 +264,8 @@ def commit_s3_objects(
     # are stored in the .env file.
     s3 = get_s3_handle(args.use_aws_access_key, env_vars)
     vbc = VBaseClient.create_instance_from_env(".env")
+    if args.test:
+        _require_test_deployment(vbc)
 
     set_cid = VBaseDataset.get_set_cid_for_dataset(args.dataset_name)
 

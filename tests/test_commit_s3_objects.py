@@ -71,6 +71,7 @@ class TestCommitS3Objects(unittest.TestCase):
                 "--key=commit_s3_objects/test_1.txt",
                 "--use_aws_access_key",
                 "--verbose",
+                "--test",
             ]
         )
         _LOG.info("Testing args:\n%s", pprint.pformat(vars(args)))

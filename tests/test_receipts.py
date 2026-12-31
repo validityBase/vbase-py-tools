@@ -4,12 +4,16 @@ from contextlib import redirect_stdout
 import io
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from botocore.exceptions import FlexibleChecksumError
 from botocore.httpchecksum import Sha256Checksum, StreamingChecksumBody
 from hexbytes import HexBytes
-from vbase import VBaseDataset
+from vbase import (
+    ForwarderCommitmentServiceTest,
+    VBaseDataset,
+    Web3HTTPCommitmentServiceTest,
+)
 
 from tools import utils
 from tools.commit_s3_objects import build_argument_parser, commit_s3_objects
@@ -26,7 +30,7 @@ class TestReceipts(unittest.TestCase):
             patch("tools.commit_s3_objects.get_s3_handle")
         ).return_value
         self.s3.get_object.side_effect = lambda **_: {"Body": io.BytesIO(b"data")}
-        self.enterContext(
+        self.list_objects = self.enterContext(
             patch(
                 "tools.commit_s3_objects.get_all_matching_objects",
                 return_value=[{"Key": "a"}],
@@ -45,12 +49,70 @@ class TestReceipts(unittest.TestCase):
         self.client.add_set_objects_batch.return_value = [self.receipt]
         self.output = self.enterContext(redirect_stdout(io.StringIO()))
 
-    def commit(self, selector="--key=a"):
+    def commit(self, selector="--key=a", options=()):
         """Run the public command with parsed arguments."""
         args = build_argument_parser().parse_args(
-            ["--dataset_name=demo", "--bucket=fixture", selector]
+            ["--dataset_name=demo", "--bucket=fixture", selector, *options]
         )
-        return commit_s3_objects(args, {})
+        return commit_s3_objects(
+            args, {"AWS_ACCESS_KEY_ID": "test", "AWS_SECRET_ACCESS_KEY": "test"}
+        )
+
+    @staticmethod
+    def local_service():
+        """Model the provider and bound contract used by the SDK."""
+        service = Mock(spec=Web3HTTPCommitmentServiceTest, w3=Mock(), csc=Mock())
+        service.w3.provider.endpoint_uri = "http://127.0.0.1:8545"
+        service.w3.eth.chain_id = 31337
+        service.csc.address = "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512"
+        return service
+
+    def test_reject_live_service_in_test_mode(self):
+        """Block unknown deployments before dataset creation with either AWS mode."""
+        forwarder = Mock(spec=ForwarderCommitmentServiceTest)
+        forwarder.forwarder_url = "https://api.vbase.com/forwarder/"
+        remote = self.local_service()
+        remote.w3.provider.endpoint_uri = "http://127.0.0.1.example.com:8545"
+        other_chain = self.local_service()
+        other_chain.w3.eth.chain_id = 1
+        other_contract = self.local_service()
+        other_contract.csc.address = "0x" + "0" * 40
+        for service in (Mock(), forwarder, remote, other_chain, other_contract):
+            self.client.commitment_service = service
+            for options in ((), ("--use_aws_access_key",)):
+                with self.subTest(
+                    service=service, options=options
+                ), self.assertRaisesRegex(RuntimeError, "--test"):
+                    self.commit(options=("--test", *options))
+        self.client.get_default_user.assert_not_called()
+        self.client.add_set.assert_not_called()
+        self.client.add_set_object.assert_not_called()
+        self.client.add_set_objects_batch.assert_not_called()
+        self.assertNotIn("Successfully posted", self.output.getvalue())
+
+    def test_configured_test_service(self):
+        """Allow the local Hardhat deployment with either AWS credential source."""
+        self.client.commitment_service = self.local_service()
+        self.client.user_set_exists.return_value = True
+        for options in ((), ("--use_aws_access_key",)):
+            with self.subTest(options=options):
+                self.assertEqual(
+                    self.commit(options=("--test", *options)), [self.receipt]
+                )
+
+    def test_incomplete_batch(self):
+        """Stop at the first mismatch even after a successful full batch."""
+        self.list_objects.return_value = [{"Key": str(i)} for i in range(21)]
+        for sizes in ([19], [20, 0], [20, 2]):
+            batch = self.client.add_set_objects_batch
+            batch.reset_mock()
+            batch.side_effect = [[self.receipt] * size for size in sizes]
+            with self.subTest(sizes=sizes), self.assertRaisesRegex(
+                RuntimeError, "receipts"
+            ):
+                self.commit("--key_prefix=a")
+            self.assertEqual(batch.call_count, len(sizes))
+            self.assertNotIn("Successfully posted", self.output.getvalue())
 
     def test_extended_receipt(self):
         """Accept SDK metadata and preserve binary hashes for Python callers."""
