@@ -48,3 +48,15 @@ python -m pip install --require-hashes -r requirements/tools.txt
 See `internal/specs/python-dependency-hashes.md` in this repository for the
 dependency layout, lock policy, package metadata rules, and regeneration
 commands.
+
+## Testing
+
+Run the offline S3 commitment tests with the development dependencies installed.
+
+```bash
+python -m unittest discover -s tests -p 'test_receipts.py' -v
+```
+
+The full suite writes test objects and commitments. Use the
+[isolated LocalStack and Hardhat setup](internal/specs/github-actions.md)
+to run it without a live AWS account or a public chain.

@@ -7,12 +7,14 @@ import fnmatch
 import json
 import logging
 import pprint
+import re
 from typing import Any, Dict, Optional, List
 from dotenv import dotenv_values
 
 from vbase import (
     get_default_logger,
     VBaseClient,
+    Web3HTTPCommitmentServiceTest,
     VBaseDataset,
     VBaseStringObject,
 )
@@ -22,7 +24,6 @@ from tools.utils import (
     get_all_matching_objects,
     read_s3_object,
 )
-
 
 _LOG = get_default_logger(__name__)
 _LOG.setLevel(logging.INFO)
@@ -114,7 +115,10 @@ In this case, .env must define AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY varia
         "--verbose", required=False, action="store_true", help="verbose output"
     )
     parser.add_argument(
-        "--test", required=False, action="store_true", help="use a test vBase contract"
+        "--test",
+        required=False,
+        action="store_true",
+        help="require the local Hardhat test deployment",
     )
 
     # Add usage examples to the help message
@@ -160,17 +164,58 @@ def commit_s3_object_list(
             object_cids.append(object_cid)
 
         # Commit all hashes for the batch.
-        commitment_receipt = {}
-        try:
-            commitment_receipt = vbc.add_set_objects_batch(
-                set_cid=VBaseDataset.get_set_cid_for_dataset(dataset_name),
-                object_cids=object_cids,
+        receipts = vbc.add_set_objects_batch(
+            set_cid=VBaseDataset.get_set_cid_for_dataset(dataset_name),
+            object_cids=object_cids,
+        )
+        if len(receipts) != len(object_cids):
+            raise RuntimeError(
+                f"Expected {len(object_cids)} receipts for batch starting at object "
+                f"{i + 1}, received {len(receipts)}"
             )
-        # pylint: disable=broad-except
-        except Exception as e:
-            _LOG.error("Error posting commitment: %s", str(e))
-        commitment_receipts += commitment_receipt
+        commitment_receipts.extend(receipts)
     return commitment_receipts
+
+
+def _require_test_deployment(vbc: VBaseClient) -> None:
+    """Allow only the Hardhat deployment used by the local integration suite."""
+    service = vbc.commitment_service
+    if not (
+        isinstance(service, Web3HTTPCommitmentServiceTest)
+        and re.fullmatch(
+            r"http://127\.0\.0\.1:[0-9]+/?", service.w3.provider.endpoint_uri
+        )
+        and service.csc.address.lower() == "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512"
+        and service.w3.eth.chain_id == 31337
+    ):
+        raise RuntimeError("--test requires the local Hardhat test deployment")
+
+
+def _ensure_dataset(vbc: VBaseClient, set_cid: str) -> None:
+    """Validate the identity of a newly created set, allowing extra SDK fields."""
+    user = vbc.get_default_user()
+    if not user:
+        raise RuntimeError("Missing commitment user")
+    if vbc.user_set_exists(user, set_cid):
+        return
+
+    receipt = vbc.add_set(set_cid)
+    # A concurrent creator can win the race and leave no AddSet event.
+    if receipt == {} and vbc.user_set_exists(user, set_cid):
+        return
+    if (
+        not isinstance(receipt, dict)
+        or str(receipt.get("user")).lower() != user.lower()
+        or str(receipt.get("setCid")).lower() != set_cid.lower()
+    ):
+        raise RuntimeError("Dataset receipt does not match the requested user and set")
+
+
+def _receipt_json_default(value: Any) -> str:
+    """Render binary SDK fields as 0x-prefixed hex without changing the receipt."""
+    if isinstance(value, bytes):
+        return "0x" + bytes.hex(value)
+    raise TypeError(f"Unsupported receipt field type: {type(value).__name__}")
 
 
 def commit_s3_objects(
@@ -219,22 +264,12 @@ def commit_s3_objects(
     # are stored in the .env file.
     s3 = get_s3_handle(args.use_aws_access_key, env_vars)
     vbc = VBaseClient.create_instance_from_env(".env")
+    if args.test:
+        _require_test_deployment(vbc)
 
     set_cid = VBaseDataset.get_set_cid_for_dataset(args.dataset_name)
 
-    # Commit the dataset (set), if necessary.
-    user_address = vbc.get_default_user()
-    assert user_address is not None
-    if not vbc.user_set_exists(user_address, set_cid):
-        print(
-            f"Dataset commitment does not exist: user = {user_address}, "
-            f"dataset_name = {args.dataset_name}, set_cid = {set_cid}"
-        )
-        cl = vbc.add_set(set_cid)
-        assert cl == {
-            "user": user_address,
-            "setCid": set_cid,
-        }
+    _ensure_dataset(vbc, set_cid)
 
     commitment_receipts = []
     if args.key:
@@ -250,16 +285,9 @@ def commit_s3_objects(
         # Since we are merely adding a record to a dataset,
         # we just need to create a writable dataset
         # that receives the new record commitment.
-        commitment_receipt = {}
-        try:
-            commitment_receipt = vbc.add_set_object(
-                set_cid=set_cid,
-                object_cid=object_cid,
-            )
-        # pylint: disable=broad-except
-        except Exception as e:
-            _LOG.error("Error posting commitment: %s", str(e))
-        commitment_receipts.append(commitment_receipt)
+        commitment_receipts.append(
+            vbc.add_set_object(set_cid=set_cid, object_cid=object_cid)
+        )
 
     elif args.key_prefix or args.key_pattern:
         # Commit all matching objects.
@@ -294,6 +322,9 @@ def commit_s3_objects(
         # Invalid object batch settings.
         assert args.key or args.key_prefix or args.key_pattern
 
+    if not commitment_receipts:
+        raise RuntimeError("No S3 object commitments were returned")
+    receipts_json = json.dumps(commitment_receipts, default=_receipt_json_default)
     dataset_info = {
         "owner": commitment_receipts[0]["user"],
         "name": args.dataset_name,
@@ -301,7 +332,7 @@ def commit_s3_objects(
     }
     print("Successfully posted commitment.")
     print(f"Dataset: {json.dumps(dataset_info)}")
-    print(f"Commitment receipts: {json.dumps(commitment_receipts)}")
+    print(f"Commitment receipts: {receipts_json}")
 
     return commitment_receipts
 
