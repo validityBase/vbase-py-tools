@@ -75,7 +75,7 @@ The following steps guide you through this process of setting up vBase Python To
         This is the option to configure the environment variables used for AWS access.
         These are the same access keys as those used in AWS CLI tools 
         (https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-envvars.html)
-        If you do not plan to use AWS integration tools, you can skip this option.
+        You can skip this option if you use the default boto3 credential chain.
 
    2. **Option 2: Manually configure .env:**
     Configure the environment variables for `vbase-py-tools` by editing `~/validityBase/vbase-py-tools/.env`:
@@ -94,7 +94,7 @@ The following steps guide you through this process of setting up vBase Python To
     # vBase will never request this value.
     VBASE_COMMITMENT_SERVICE_PRIVATE_KEY = "YOUR_VBASE_COMMITMENT_SERVICE_PRIVATE_KEY"
     ...
-    # AWS configuration:
+    # Optional AWS credentials for --use_aws_access_key:
     AWS_ACCESS_KEY_ID = "YOUR_AWS_ACCESS_KEY_ID"
     AWS_SECRET_ACCESS_KEY = "YOUR_AWS_SECRET_ACCESS_KEY"
     ```
@@ -105,8 +105,9 @@ The following steps guide you through this process of setting up vBase Python To
     Please keep the key private and do not disclose it to PIT Labs or anyone else.
     Only the public address associated with the key is required for validation.
     The private key secures your access to vBase.
-    - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` must be defined for AWS operations
-    such as S3 object commitment and validation.
+    - By default, the S3 tools use the standard boto3 credential chain.
+      Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in `.env` only when
+      using `--use_aws_access_key`.
 
 8. **Test Configuration:**
     Test vBase connectivity and basic functionality:
